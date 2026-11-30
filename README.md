@@ -62,8 +62,9 @@ More details: [docs/architecture.md](docs/architecture.md) · [docs/security-mod
 ```sh
 git clone https://github.com/wangjiancn/claude-envlock.git
 cd claude-envlock
-./install.sh --dry-run          # show what would change; writes nothing
-./install.sh --port 7890        # install
+./install.sh -i                 # interactive setup wizard (recommended for first-time setup)
+./install.sh --dry-run          # non-interactive preview; writes nothing
+./install.sh --port 7890        # non-interactive install / apply claude.env
 ```
 
 **New Mac without Claude Code?** Install Claude Code and set up the environment in one step:
@@ -95,6 +96,8 @@ running don't pick up the new settings.
 | `--claude PATH` | The original Claude CLI to wrap (repeatable). Default: auto-detects `/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin` |
 | `--chrome PATH` | Chrome executable. Default: `/Applications/Google Chrome.app/...` |
 | `--app-dir PATH` | Where to create `Claude Envlock.app`. Default: `/Applications` |
+| `--takeover` / `--no-takeover` | Replace/restore native `claude` symlinks or binaries in place (forces non-login shells & tests through the gate, and auto re-wraps after `claude update`) |
+| `-i` / `--interactive` | Launch the interactive setup / reconfigure wizard (also supports `./install.sh setup` and `./install.sh doctor`) |
 | `--dry-run` | Report only |
 
 Each flag edits `~/.claude-env/claude.env`. A flag you leave out keeps the value the file already has.
@@ -106,6 +109,11 @@ If a managed file was edited after deployment, it **stops and names the file** i
 ## Usage
 
 ```sh
+claude-envlock            # open the interactive console menu in a TTY
+claude-envlock setup      # interactively update port, timezone, allowlist, or policy from anywhere
+claude-envlock doctor     # deep environment diagnostics with actionable fix suggestions
+claude-envlock check      # fast gate check (--country, --json); same as claude-check
+claude-envlock history    # view config changes & gate decision history (--changes / --decisions / --json)
 claude-check              # proxy, TLS, exit IP, drift: full report, no prompt
 claude-check --country    # plus a third-party country lookup (diagnostic only)
 claude                    # gated Claude CLI (first CLI found)
@@ -175,7 +183,9 @@ all work. `claude-check` shows your current exit IP, so you know what to allow.
   permanent, apply it with `./install.sh`. If no GUI is available (for example over SSH), it asks in
   the terminal. If neither works, it blocks. If nobody answers within 120 seconds, it blocks.
 - `CLAUDE_ENVLOCK_ON_MISMATCH="block"` always blocks, with no popup.
-- Every decision is logged to `~/.claude-env/decisions.log` (`0600`).
+- File errors show the actual path and the read or parse failure. Before asking, envlock logs the
+  reason, launcher, parent process and home directory to `~/.claude-env/decisions.log` (`0600`).
+  The answer is logged separately. File contents and launcher arguments are omitted.
 - `claude-check` never prompts. It prints every check and exits 1 on any problem, so you can use it in scripts.
 
 ### Timezone for Claude processes
@@ -230,7 +240,7 @@ backups stay in `~/.claude-env`.
 | `~/.claude-env/lib/claude_envlock/` | Runtime code |
 | `~/.claude-env/claude.env` | **Source of truth** (you edit this). Safe to `source` |
 | `~/.claude-env/config.json` | Generated runtime config |
-| `~/.claude-env/decisions.log` | Block/Continue decisions (`0600`) |
+| `~/.claude-env/decisions.log` | Prompt diagnostics and Block/Continue decisions (`0600`) |
 | `~/.claude-env/backups/manifest.json` | Original bytes of every managed file (`0600`). **Contains your configs; don't share it.** |
 | `~/.claude-env/chrome-profile/` | Dedicated Chrome profile (your logins). **Don't share it.** |
 | `~/.claude/settings.json` | `env` block |

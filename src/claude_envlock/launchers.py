@@ -5,10 +5,11 @@ Every launcher runs the proxy gate first. If the gate fails, nothing is executed
 import os
 from pathlib import Path
 import subprocess
+import sys
 import urllib.parse
 
-from . import integrity, prompt
-from .common import ACTIVE_FLAG
+from . import integrity, prompt, takeover
+from .common import ACTIVE_FLAG, short_path
 from .proxy import exit_ip_problems, gate, proxy_environment
 
 LOCAL_HOSTS = ('localhost', '127.0.0.1', '::1')
@@ -76,6 +77,17 @@ def verify_ide_binary(target, home=None):
     return str(path)
 
 
+def _is_update_command(args):
+    """True when the first positional CLI argument is `update`."""
+    for arg in args:
+        if arg == '--':
+            return False
+        if arg.startswith('-'):
+            continue
+        return arg == 'update'
+    return False
+
+
 def run_cli(cfg, args, kind='default', ide=False):
     if os.environ.get(ACTIVE_FLAG) == '1':
         raise RuntimeError('Wrapper recursion detected; blocked.')
@@ -88,6 +100,13 @@ def run_cli(cfg, args, kind='default', ide=False):
     preflight(cfg)
     env = cli_environment(cfg)
     env[ACTIVE_FLAG] = '1'
+    if not ide and cfg.takeover and _is_update_command(args):
+        result = subprocess.run([target] + list(args), env=env)
+        rewrapped = takeover.rewrap_after_update(cfg)
+        for link_str, new_real in rewrapped:
+            print('[claude-envlock] Re-wrapped {} after update (target: {}).'
+                  .format(short_path(link_str), short_path(new_real)), file=sys.stderr)
+        sys.exit(result.returncode)
     os.execve(target, [target] + list(args), env)
 
 

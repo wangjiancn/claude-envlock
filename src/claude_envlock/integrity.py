@@ -4,9 +4,12 @@
 - Shared files are compared only on the parts claude-envlock manages, so Claude writing its own
   settings (for example "tui") never triggers a prompt.
 """
+import errno
 import json
+import os
 from pathlib import Path
 
+from . import takeover
 from .common import SHELL_FILES, manifest_path, render_shell_block, sha256, short_path
 from .jsonc import loads
 
@@ -37,12 +40,30 @@ def check_owned_files(cfg):
     return problems
 
 
+def file_problem(path, error, format_name=None):
+    # Report safe details only. Parser exceptions may contain text from the settings file.
+    if isinstance(error, OSError):
+        code = errno.errorcode.get(error.errno, type(error).__name__)
+        detail = '{}: {}'.format(code, os.strerror(error.errno)) if error.errno is not None else code
+        return '{}: cannot read file ({})'.format(path, detail)
+    if isinstance(error, UnicodeError):
+        return '{}: invalid text encoding'.format(path)
+    if isinstance(error, json.JSONDecodeError):
+        return '{}: invalid {} at line {}, column {}'.format(path, format_name, error.lineno, error.colno)
+    return '{}: invalid {}'.format(path, format_name)
+
+
 def check_claude_settings(cfg, home):
     path = home / '.claude' / 'settings.json'
     try:
-        env = json.loads(path.read_text()).get('env', {})
-    except (OSError, ValueError, AttributeError):
-        return ['Unreadable: ' + short_path(path)]
+        data = json.loads(path.read_text())
+    except (OSError, ValueError) as error:
+        return [file_problem(path, error, 'JSON')]
+    if not isinstance(data, dict):
+        return ['{}: expected a JSON object'.format(path)]
+    env = data.get('env', {})
+    if not isinstance(env, dict):
+        return ['{}: expected env to be a JSON object'.format(path)]
     return ['{}: env.{} changed'.format(short_path(path), key)
             for key, value in cfg.managed_env().items() if env.get(key) != value]
 
@@ -51,8 +72,10 @@ def check_vscode_settings(cfg, home):
     path = home / 'Library' / 'Application Support' / 'Code' / 'User' / 'settings.json'
     try:
         data = loads(path.read_text())
-    except (OSError, ValueError):
-        return ['Unreadable: ' + short_path(path)]
+    except (OSError, ValueError) as error:
+        return [file_problem(path, error, 'JSONC')]
+    if not isinstance(data, dict):
+        return ['{}: expected a JSONC object'.format(path)]
     problems = []
     if data.get('claudeCode.claudeProcessWrapper') != str(cfg.bin_dir / 'claude-ide-wrapper'):
         problems.append('VS Code: claudeCode.claudeProcessWrapper changed')
@@ -70,8 +93,9 @@ def check_shell(home):
         path = home / name
         try:
             text = path.read_text()
-        except OSError:
-            text = ''
+        except (OSError, UnicodeError) as error:
+            problems.append(file_problem(path, error))
+            continue
         if render_shell_block(name) not in text:
             problems.append('{}: managed block changed or removed'.format(short_path(path)))
     return problems
@@ -80,5 +104,5 @@ def check_shell(home):
 def verify(cfg, home=None):
     """Return a list of human-readable problems. Empty means everything matches."""
     home = Path(home or Path.home())
-    return (check_owned_files(cfg) + check_claude_settings(cfg, home)
-            + check_vscode_settings(cfg, home) + check_shell(home))
+    return (check_owned_files(cfg) + takeover.verify_takeovers(cfg.root)
+            + check_claude_settings(cfg, home) + check_vscode_settings(cfg, home) + check_shell(home))

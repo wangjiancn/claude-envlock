@@ -15,7 +15,7 @@ from .config import RESERVED_ENV
 
 FILENAME = 'claude.env'
 SETTING_KEYS = ('CLAUDE_ENVLOCK_PORT', 'CLAUDE_ENVLOCK_TIMEZONE', 'CLAUDE_ENVLOCK_ALLOWED_EXIT_IPS',
-                'CLAUDE_ENVLOCK_ON_MISMATCH')
+                'CLAUDE_ENVLOCK_ON_MISMATCH', 'CLAUDE_ENVLOCK_TAKEOVER')
 ASSIGN = re.compile(r'(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=(?:"([^"\\$`]*)"|([A-Za-z0-9_./:,@%+=-]*))'
                     r'\s*(?:#.*)?\Z')
 UNSET = re.compile(r'unset(?:\s+[A-Za-z_][A-Za-z0-9_]*)+\s*\Z')
@@ -75,12 +75,20 @@ def settings_from_values(values):
     port = values.get('CLAUDE_ENVLOCK_PORT', str(DEFAULT_PORT))
     if not port.isdigit():
         raise ValueError('CLAUDE_ENVLOCK_PORT must be a number.')
+    raw_takeover = values.get('CLAUDE_ENVLOCK_TAKEOVER', '0').strip().lower()
+    if raw_takeover in ('1', 'true', 'yes'):
+        takeover = True
+    elif raw_takeover in ('0', 'false', 'no', ''):
+        takeover = False
+    else:
+        raise ValueError('CLAUDE_ENVLOCK_TAKEOVER must be "1" or "0".')
     return {
         'port': int(port),
         'cli_timezone': values.get('CLAUDE_ENVLOCK_TIMEZONE') or DEFAULT_TIMEZONE,
         'allowed_exit_ips': tuple(x for x in re.split(r'[\s,]+', values.get('CLAUDE_ENVLOCK_ALLOWED_EXIT_IPS', ''))
                                   if x),
         'on_mismatch': values.get('CLAUDE_ENVLOCK_ON_MISMATCH') or 'prompt',
+        'takeover': takeover,
         'extra_env': {k: v for k, v in values.items()
                       if not k.startswith('CLAUDE_ENVLOCK_') and k not in RESERVED_ENV},
     }
@@ -88,7 +96,7 @@ def settings_from_values(values):
 
 def settings_from_config(cfg):
     return {'port': cfg.port, 'cli_timezone': cfg.cli_timezone, 'allowed_exit_ips': cfg.allowed_exit_ips,
-            'on_mismatch': cfg.on_mismatch, 'extra_env': dict(cfg.extra_env)}
+            'on_mismatch': cfg.on_mismatch, 'takeover': cfg.takeover, 'extra_env': dict(cfg.extra_env)}
 
 
 def hand_edited_generated_keys(values, previous_env, new_env):
@@ -114,6 +122,8 @@ def render(cfg):
         line('CLAUDE_ENVLOCK_ALLOWED_EXIT_IPS', ' '.join(cfg.allowed_exit_ips)),
         '# On a change or a disallowed exit IP: "prompt" (Block/Continue popup) or "block".',
         line('CLAUDE_ENVLOCK_ON_MISMATCH', cfg.on_mismatch),
+        '# Replace native claude symlinks/binaries in place with claude-envlock shim ("1" or "0").',
+        line('CLAUDE_ENVLOCK_TAKEOVER', '1' if cfg.takeover else '0'),
         '',
         '# ---- Extra variables passed to Claude (add your own export lines here) ----',
     ]

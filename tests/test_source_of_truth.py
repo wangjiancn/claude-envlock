@@ -1,4 +1,5 @@
 """claude.env as the single source of truth, drift detection, exit-IP allowlist, and the Block/Continue prompt."""
+import errno
 import json
 from pathlib import Path
 import subprocess
@@ -101,10 +102,25 @@ class PromptTests(unittest.TestCase):
             dialog.assert_not_called()
 
     def test_continue_allows_and_is_logged(self):
-        with mock.patch.object(prompt, 'ask_dialog', return_value=True):
-            prompt.confirm(make_config(root=self.root), ['Modified: x'])
         log = self.root / 'decisions.log'
-        self.assertEqual(json.loads(log.read_text())['decision'], 'continued')
+        problems = ['{}: cannot read file (ENOENT)'.format(self.root / '.zshrc')]
+
+        def dialog(message):
+            self.assertIn(problems[0], message)
+            entry = json.loads(log.read_text())
+            self.assertEqual(entry['decision'], 'prompted')
+            self.assertEqual(entry['problems'], problems)
+            self.assertEqual(entry['launcher'], 'claude-web')
+            self.assertEqual(entry['home'], str(Path.home()))
+            return True
+
+        with mock.patch.object(prompt, 'ask_dialog', side_effect=dialog), \
+                mock.patch.object(prompt.sys, 'argv', ['/bin/claude-web', 'https://example.test/private']):
+            prompt.confirm(make_config(root=self.root), problems)
+        first, last = map(json.loads, log.read_text().splitlines())
+        self.assertEqual(last['decision'], 'continued')
+        self.assertEqual(first['pid'], last['pid'])
+        self.assertNotIn('example.test', log.read_text())
         self.assertEqual(oct(log.stat().st_mode & 0o777), '0o600')
 
     def test_block_button_blocks(self):
@@ -158,6 +174,28 @@ class PreflightTests(unittest.TestCase):
 class DriftDetectionTests(unittest.TestCase):
     def verify(self, h):
         return integrity.verify(Config.load(h.root), home=h.home)
+
+    def test_file_errors_distinguish_missing_denied_and_invalid_config(self):
+        with IsolatedHome() as h:
+            self.assertEqual(h.install().returncode, 0)
+            h.claude_settings.write_text('{ "env": SECRET }')
+            h.vscode_settings.unlink()
+            zshrc = h.home / '.zshrc'
+            (h.home / '.zprofile').write_text('# removed')
+            read_text = Path.read_text
+
+            def read(path):
+                if path == zshrc:
+                    raise PermissionError(errno.EACCES, 'Permission denied')
+                return read_text(path)
+
+            with mock.patch.object(Path, 'read_text', read):
+                problems = '\n'.join(self.verify(h))
+            self.assertIn(str(h.claude_settings) + ': invalid JSON at line 1', problems)
+            self.assertIn(str(h.vscode_settings) + ': cannot read file (ENOENT', problems)
+            self.assertIn(str(zshrc) + ': cannot read file (EACCES', problems)
+            self.assertIn('.zprofile: managed block changed or removed', problems)
+            self.assertNotIn('SECRET', problems)
 
     def test_fresh_install_is_clean_and_each_change_is_detected(self):
         with IsolatedHome() as h:

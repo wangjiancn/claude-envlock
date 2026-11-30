@@ -11,7 +11,7 @@ import os
 from pathlib import Path
 import sys
 
-from . import shared
+from . import __version__, history, shared, takeover
 from .common import manifest_path, sha256
 
 USAGE = 'Usage: claude-rollback [--check]'
@@ -75,9 +75,13 @@ def main(root, args):
     if args == ['--check']:
         print('Rollback pre-check passed; original files can be restored.')
         return 0
+    if manifest.get('takeovers'):
+        takeover.restore_takeovers(manifest['takeovers'], root)
     for name, record in manifest['files'].items():
         restore(Path(name), record)
     path.rename(path.with_name('manifest.rolled-back.json'))
+    history.record_change(root, 'rollback', __version__, files_updated=len(manifest['files']),
+                          note='restored original configuration')
     app = Path(manifest['app_dir']) if manifest.get('app_dir') else None
     lib = root / 'lib' / 'claude_envlock'
     remove_empty_dirs([lib / '__pycache__', lib, root / 'lib']

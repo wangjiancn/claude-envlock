@@ -51,8 +51,9 @@ claude ──► 门禁：经 127.0.0.1:<端口> CONNECT claude.ai:443 ──►
 ```sh
 git clone https://github.com/wangjiancn/claude-envlock.git
 cd claude-envlock
-./install.sh --dry-run          # 只报告将修改的内容，不写入
-./install.sh --port 7890        # 安装
+./install.sh -i                 # 交互式安装向导（推荐首次使用）
+./install.sh --dry-run          # 非交互预检：只报告将修改的内容，不写入
+./install.sh --port 7890        # 非交互安装 / 应用 claude.env
 ```
 
 **新电脑还没装 Claude Code？** 一步完成安装和环境配置：
@@ -77,6 +78,8 @@ cd claude-envlock
 | `--claude 路径` | 要包装的原始 CLI（可重复）；默认自动检测 `/opt/homebrew/bin`、`/usr/local/bin`、`~/.local/bin` |
 | `--chrome 路径` | Chrome 可执行文件 |
 | `--app-dir 路径` | `Claude Envlock.app` 位置，默认 `/Applications` |
+| `--takeover` / `--no-takeover` | 原地接管/还原原生 `claude` 软链接或二进制（非登录 shell 和单元测试也强制走门禁，并自动拦截 `claude update` 重新接管） |
+| `-i` / `--interactive` | 启动交互式安装/改配向导（也可直接执行 `./install.sh setup`、`./install.sh doctor`） |
 | `--dry-run` | 仅预检 |
 
 重复安装是安全的：幂等、保留 VS Code JSONC 注释、不重复添加 shell 配置；`.zshrc` / `.zprofile` 中受管块**以外**的修改会被保留。若受管文件部署后被手动修改，安装器会**停止并指出该文件**，不会强行覆盖。
@@ -84,6 +87,11 @@ cd claude-envlock
 ## 使用
 
 ```sh
+claude-envlock            # 在终端打开交互式总菜单（setup / check / doctor / history / rollback）
+claude-envlock setup      # 交互式修改端口、时区、白名单或策略并应用（无需回到仓库目录）
+claude-envlock doctor     # 深度环境诊断（代理、PATH 优先级、环境变量污染、工具状态与修复建议）
+claude-envlock check      # 快速门禁检查（支持 --country、--json），等价于 claude-check
+claude-envlock history    # 查看配置变更与门禁拦截历史（支持 --changes / --decisions / --limit / --json）
 claude-check              # 代理、TLS、出口 IP、配置检查的完整报告（不弹窗）
 claude-check --country    # 额外的第三方国家诊断（仅供参考）
 claude                    # 经门禁的 Claude CLI
@@ -137,7 +145,8 @@ export HTTP_PROXY="http://127.0.0.1:7890"
 - **代理不可用或 TLS 无效：** 总是阻止，不弹窗。
 - **配置变化或出口 IP 不在白名单：** 弹出 macOS 对话框列出问题，按钮为 **Block**（默认）和 **Continue**。Continue 只放行这一次，不会接受改动；要永久生效，请用 `./install.sh` 应用。没有图形界面时（如 SSH）改在终端询问；两者都不可用就阻止；120 秒内没人回应也阻止。
 - 设置 `CLAUDE_ENVLOCK_ON_MISMATCH="block"` 则一律阻止，不弹窗。
-- 每次选择都记录在 `~/.claude-env/decisions.log`（`0600`）。
+- 文件读取或解析失败时，提示会显示实际路径和具体原因。询问前先将原因、启动入口、父进程和用户目录写入
+  `~/.claude-env/decisions.log`（`0600`），用户的选择另记一条。日志不记录文件内容或启动参数。
 - `claude-check` 从不弹窗：列出所有检查结果，有任何问题就退出码 1，适合脚本使用。
 
 ### Claude 进程的时区

@@ -35,7 +35,7 @@ USER_AGENT = 'claude-envlock (+https://github.com/wangjiancn/claude-envlock)'
 
 # Commands placed in <root>/bin. Each one is the same shim; cli.main dispatches on its name.
 LAUNCHERS = ('claude', 'claude-npm', 'claude-native', 'claude-check', 'claude-gate',
-             'claude-web', 'claude-ide-wrapper', 'claude-rollback')
+             'claude-web', 'claude-ide-wrapper', 'claude-rollback', 'claude-envlock')
 
 
 def default_root():
@@ -73,7 +73,7 @@ def atomic_write(path, data, mode):
 SHELL_BEGIN = '# >>> Claude Envlock managed entry >>>'
 SHELL_END = '# <<< Claude Envlock managed entry <<<'
 SHELL_FILES = ('.zprofile', '.zshrc')
-SHELL_ALIASES = ('claude', 'claude-npm', 'claude-native', 'claude-check', 'claude-web')
+SHELL_ALIASES = ('claude', 'claude-npm', 'claude-native', 'claude-check', 'claude-web', 'claude-envlock')
 
 
 def shell_lines(filename):

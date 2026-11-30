@@ -34,6 +34,8 @@ All notable changes to this project are documented here. The format follows
   `Python-urllib` agent).
 
 ### Fixed
+- Drift prompts distinguish file read errors, invalid settings, and changed shell blocks.
+  The launcher and failure details are logged before the prompt waits for an answer.
 - The dedicated Chrome no longer shows the "You are using an unsupported command-line flag:
   --host-resolver-rules…" warning bar. The flag was removed: with `--proxy-server`, Chrome already sends
   hostnames to the proxy and sends no DNS queries itself (verified with Chrome 157's net log).

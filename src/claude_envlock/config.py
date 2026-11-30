@@ -76,6 +76,7 @@ class Config:
     cli_candidates: Tuple[str, ...] = ()
     cli_variants: Dict[str, str] = field(default_factory=dict)
     chrome: str = DEFAULT_CHROME
+    takeover: bool = False
 
     def __post_init__(self):
         if self.host != LOOPBACK:
@@ -131,6 +132,7 @@ class Config:
             cli_candidates=tuple(data.get('cli_candidates', ())),
             cli_variants=dict(data.get('cli_variants', {})),
             chrome=data.get('chrome', DEFAULT_CHROME),
+            takeover=bool(data.get('takeover', False)),
         )
 
     def to_json(self):
@@ -146,5 +148,6 @@ class Config:
             'cli_candidates': list(self.cli_candidates),
             'cli_variants': self.cli_variants,
             'chrome': self.chrome,
+            'takeover': self.takeover,
         }
         return json.dumps(data, indent=2, ensure_ascii=False) + '\n'

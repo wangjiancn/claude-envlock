@@ -1,6 +1,6 @@
 """Ask the user whether to continue when something doesn't match. Default answer: Block.
 
-Order: macOS popup → terminal prompt on /dev/tty → block. Every decision is appended to
+Order: macOS popup → terminal prompt on /dev/tty → block. Prompt attempts and decisions are appended to
 <root>/decisions.log (mode 0600).
 """
 import json
@@ -51,13 +51,25 @@ def ask_tty(message):
         return False
 
 
-def record(root, problems, decision):
+def launch_context():
+    parent_pid = os.getppid()
+    try:
+        result = subprocess.run(['/bin/ps', '-p', str(parent_pid), '-o', 'comm='],
+                                capture_output=True, text=True, errors='replace', timeout=1)
+        parent = Path(result.stdout.strip()).name or None
+    except (OSError, subprocess.TimeoutExpired):
+        parent = None
+    return {'launcher': Path(sys.argv[0]).name, 'home': str(Path.home()), 'uid': os.geteuid(),
+            'pid': os.getpid(), 'parent_pid': parent_pid, 'parent': parent}
+
+
+def record(root, problems, decision, context):
     path = Path(root) / 'decisions.log'
     entry = json.dumps({'time': time.strftime('%Y-%m-%dT%H:%M:%S%z'), 'decision': decision,
-                        'problems': problems}, ensure_ascii=False)
+                        'problems': problems, **context}, ensure_ascii=False)
     try:
         fd = os.open(str(path), os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
-        with os.fdopen(fd, 'a') as handle:
+        with os.fdopen(fd, 'a', encoding='utf-8', errors='backslashreplace') as handle:
             handle.write(entry + '\n')
     except OSError:
         pass  # Logging must never turn a Block into a Continue, or crash the launcher.
@@ -65,13 +77,15 @@ def record(root, problems, decision):
 
 def confirm(cfg, problems):
     """Return normally to continue; raise RuntimeError to block."""
+    context = launch_context()
     if cfg.on_mismatch == 'block':
-        record(cfg.root, problems, 'blocked-by-policy')
+        record(cfg.root, problems, 'blocked-by-policy', context)
         raise RuntimeError('Blocked (CLAUDE_ENVLOCK_ON_MISMATCH=block): ' + '; '.join(problems))
     message = build_message(problems)
+    record(cfg.root, problems, 'prompted', context)
     answer = ask_dialog(message)
     if answer is None:
         answer = ask_tty(message)
-    record(cfg.root, problems, 'continued' if answer else 'blocked')
+    record(cfg.root, problems, 'continued' if answer else 'blocked', context)
     if not answer:
         raise RuntimeError('Blocked: ' + '; '.join(problems))
